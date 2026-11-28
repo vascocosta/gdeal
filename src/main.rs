@@ -1,126 +1,17 @@
-use std::{
-    path::{Path, PathBuf},
-    time::{Duration, SystemTime},
+mod api;
+mod cache;
+mod model;
+
+use anyhow::Result;
+
+use crate::{
+    api::ApiClient,
+    cache::{CACHE_TTL, Cache},
+    model::{Deal, Store},
 };
 
-use anyhow::{Context, Result};
-use reqwest::{Client as HttpClient, ClientBuilder as HttpClientBuilder};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
-
 const APP_NAME: &str = "gdeal";
-const API_BASE_URL: &str = "https://www.cheapshark.com/api/1.0";
-const USER_AGENT: &str = "gdeal/1.0 (gdeal81@hotmail.com)";
-const CACHE_TTL: u64 = 30;
 const MAX_RESULTS: usize = 5;
-
-#[derive(Default, Debug, Serialize, Deserialize)]
-struct Store {
-    #[serde(rename = "storeID")]
-    store_id: String,
-    #[serde(rename = "storeName")]
-    store_name: String,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct Deal {
-    title: String,
-    #[serde(rename = "storeID")]
-    store_id: String,
-    #[serde(rename = "salePrice")]
-    sale_price: String,
-    #[serde(rename = "normalPrice")]
-    normal_price: String,
-}
-
-struct Cache {
-    path: PathBuf,
-}
-
-impl Cache {
-    fn new<P: AsRef<Path>>(path: P) -> Self {
-        Self {
-            path: path.as_ref().to_path_buf(),
-        }
-    }
-
-    fn read<P, T>(&self, key: P) -> Result<T>
-    where
-        P: AsRef<Path>,
-        T: DeserializeOwned,
-    {
-        let path = self.path.join(key);
-
-        if path.try_exists()? {
-            let file = std::fs::File::open(&path)?;
-            let metadata = file.metadata()?;
-            let modified = metadata.modified()?;
-            let now = SystemTime::now();
-            let delta = now.duration_since(modified)?;
-
-            if delta < Duration::from_mins(CACHE_TTL) {
-                let data = std::fs::read_to_string(path)?;
-                let value: T = serde_json::from_str(&data)?;
-
-                Ok(value)
-            } else {
-                anyhow::bail!("Cache timeout")
-            }
-        } else {
-            anyhow::bail!("Cache miss")
-        }
-    }
-
-    fn write<P, T>(&self, key: P, data: &T) -> Result<()>
-    where
-        P: AsRef<Path>,
-        T: DeserializeOwned + Serialize,
-    {
-        let path = self.path.join(key);
-
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-
-        let file = std::fs::File::create(path)?;
-
-        serde_json::to_writer_pretty(file, data)?;
-
-        Ok(())
-    }
-}
-
-struct ApiClient {
-    http_client: HttpClient,
-    base_url: &'static str,
-}
-
-impl ApiClient {
-    fn new(base_url: Option<&'static str>) -> Result<Self> {
-        let http_client = HttpClientBuilder::new().user_agent(USER_AGENT).build()?;
-
-        Ok(Self {
-            http_client,
-            base_url: base_url.unwrap_or(API_BASE_URL),
-        })
-    }
-
-    async fn fetch<T>(&self, endpoint: &str, params: &[(&str, &str)]) -> Result<T>
-    where
-        T: DeserializeOwned,
-    {
-        self.http_client
-            .get(format!("{}/{}", self.base_url, endpoint))
-            .query(params)
-            .send()
-            .await
-            .context("HTTP request failed")?
-            .error_for_status()
-            .context("HTTP response returned an error")?
-            .json()
-            .await
-            .context("Could not deserialize data")
-    }
-}
 
 async fn fetch_stores(cache: &Cache, api_client: &ApiClient) -> Result<Vec<Store>> {
     match cache.read::<_, Vec<Store>>("stores") {
