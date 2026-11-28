@@ -12,7 +12,8 @@ pub struct ApiClient {
 
 impl ApiClient {
     pub fn new(base_url: Option<&'static str>) -> Result<Self> {
-        let http_client = HttpClientBuilder::new().user_agent(USER_AGENT).build()?;
+        let user_agent = std::env::var("USER_AGENT").unwrap_or(USER_AGENT.to_string());
+        let http_client = HttpClientBuilder::new().user_agent(user_agent).build()?;
 
         Ok(Self {
             http_client,
