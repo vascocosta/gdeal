@@ -1,19 +1,19 @@
 use anyhow::{Context, Result};
-use reqwest::{Client as HttpClient, ClientBuilder as HttpClientBuilder};
+use reqwest::{Client, ClientBuilder};
 use serde::de::DeserializeOwned;
 
 const API_BASE_URL: &str = "https://www.cheapshark.com/api/1.0";
 const USER_AGENT: &str = "gdeal/1.0 (gdeal81@hotmail.com)";
 
 pub struct ApiClient {
-    http_client: HttpClient,
+    http_client: Client,
     base_url: &'static str,
 }
 
 impl ApiClient {
     pub fn new(base_url: Option<&'static str>) -> Result<Self> {
         let user_agent = std::env::var("USER_AGENT").unwrap_or(USER_AGENT.to_string());
-        let http_client = HttpClientBuilder::new().user_agent(user_agent).build()?;
+        let http_client = ClientBuilder::new().user_agent(user_agent).build()?;
 
         Ok(Self {
             http_client,
