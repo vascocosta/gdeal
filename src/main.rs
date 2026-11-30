@@ -64,8 +64,10 @@ async fn main() -> Result<()> {
     let query: String = std::env::args().skip(1).collect();
 
     if !query.is_empty() {
-        let stores = fetch_stores(&cache, &api_client).await?;
-        let deals = fetch_deals(&query, &cache, &api_client).await?;
+        let (stores, deals) = tokio::try_join!(
+            fetch_stores(&cache, &api_client),
+            fetch_deals(&query, &cache, &api_client)
+        )?;
 
         if !deals.is_empty() {
             for deal in deals.iter().take(MAX_RESULTS) {
