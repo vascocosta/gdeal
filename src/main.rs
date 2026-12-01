@@ -6,28 +6,28 @@ use anyhow::Result;
 
 use crate::{
     api::ApiClient,
-    cache::{CACHE_TTL, Cache},
+    cache::{CACHE_TTL, Cache, file::FileCache},
     model::{Deal, Store},
 };
 
 const APP_NAME: &str = "gdeal";
 const MAX_RESULTS: usize = 5;
 
-async fn fetch_stores(cache: &Cache, api_client: &ApiClient) -> Result<Vec<Store>> {
-    match cache.read::<_, Vec<Store>>("stores").await {
+async fn fetch_stores(cache: &FileCache, api_client: &ApiClient) -> Result<Vec<Store>> {
+    match cache.read::<Vec<Store>>("general", "stores").await {
         Ok(stores) => Ok(stores),
         Err(_) => {
             let stores: Vec<Store> = api_client.fetch("stores", &[]).await?;
 
-            cache.write("stores", &stores).await?;
+            cache.write("general", "stores", &stores).await?;
 
             Ok(stores)
         }
     }
 }
 
-async fn fetch_deals(title: &str, cache: &Cache, api_client: &ApiClient) -> Result<Vec<Deal>> {
-    match cache.read::<_, Vec<Deal>>(&format!("deals/{title}")).await {
+async fn fetch_deals(title: &str, cache: &FileCache, api_client: &ApiClient) -> Result<Vec<Deal>> {
+    match cache.read::<Vec<Deal>>("deals", title).await {
         Ok(deals) => {
             println!(
                 "Showing cached results... This query was performed less than {} minute(s) ago.",
@@ -49,7 +49,7 @@ async fn fetch_deals(title: &str, cache: &Cache, api_client: &ApiClient) -> Resu
                 )
                 .await?;
 
-            cache.write(format!("deals/{title}"), &deals).await?;
+            cache.write("deals", title, &deals).await?;
 
             Ok(deals)
         }
@@ -59,7 +59,7 @@ async fn fetch_deals(title: &str, cache: &Cache, api_client: &ApiClient) -> Resu
 #[tokio::main]
 async fn main() -> Result<()> {
     let home_dir = std::env::home_dir().ok_or(anyhow::anyhow!("Could not find home dir"))?;
-    let cache = Cache::new(home_dir.join(".cache").join(APP_NAME));
+    let cache = FileCache::new(home_dir.join(".cache").join(APP_NAME));
     let api_client = ApiClient::new(None)?;
     let query: String = std::env::args().skip(1).collect();
 
