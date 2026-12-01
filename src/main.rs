@@ -14,12 +14,12 @@ const APP_NAME: &str = "gdeal";
 const MAX_RESULTS: usize = 5;
 
 async fn fetch_stores(cache: &Cache, api_client: &ApiClient) -> Result<Vec<Store>> {
-    match cache.read::<_, Vec<Store>>("stores") {
+    match cache.read::<_, Vec<Store>>("stores").await {
         Ok(stores) => Ok(stores),
         Err(_) => {
             let stores: Vec<Store> = api_client.fetch("stores", &[]).await?;
 
-            cache.write("stores", &stores)?;
+            cache.write("stores", &stores).await?;
 
             Ok(stores)
         }
@@ -27,7 +27,7 @@ async fn fetch_stores(cache: &Cache, api_client: &ApiClient) -> Result<Vec<Store
 }
 
 async fn fetch_deals(title: &str, cache: &Cache, api_client: &ApiClient) -> Result<Vec<Deal>> {
-    match cache.read::<_, Vec<Deal>>(&format!("deals/{title}")) {
+    match cache.read::<_, Vec<Deal>>(&format!("deals/{title}")).await {
         Ok(deals) => {
             println!(
                 "Showing cached results... This query was performed less than {} minute(s) ago.",
@@ -49,7 +49,7 @@ async fn fetch_deals(title: &str, cache: &Cache, api_client: &ApiClient) -> Resu
                 )
                 .await?;
 
-            cache.write(format!("deals/{title}"), &deals)?;
+            cache.write(format!("deals/{title}"), &deals).await?;
 
             Ok(deals)
         }

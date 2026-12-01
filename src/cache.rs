@@ -3,7 +3,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde::{Serialize, de::DeserializeOwned};
 
 pub const CACHE_TTL: u64 = 30;
@@ -19,47 +19,41 @@ impl Cache {
         }
     }
 
-    pub fn read<P, T>(&self, key: P) -> Result<T>
+    pub async fn read<P, T>(&self, key: P) -> Result<T>
     where
         P: AsRef<Path>,
         T: DeserializeOwned,
     {
         let path = self.path.join(key);
+        let metadata = tokio::fs::metadata(&path).await.context("Cache miss")?;
+        let modified = metadata.modified()?;
+        let now = SystemTime::now();
+        let delta = now.duration_since(modified)?;
 
-        if path.try_exists()? {
-            let file = std::fs::File::open(&path)?;
-            let metadata = file.metadata()?;
-            let modified = metadata.modified()?;
-            let now = SystemTime::now();
-            let delta = now.duration_since(modified)?;
+        if delta < Duration::from_mins(CACHE_TTL) {
+            let data = tokio::fs::read_to_string(path).await?;
+            let value: T = serde_json::from_str(&data)?;
 
-            if delta < Duration::from_mins(CACHE_TTL) {
-                let data = std::fs::read_to_string(path)?;
-                let value: T = serde_json::from_str(&data)?;
-
-                Ok(value)
-            } else {
-                anyhow::bail!("Cache timeout")
-            }
+            Ok(value)
         } else {
-            anyhow::bail!("Cache miss")
+            anyhow::bail!("Cache timeout")
         }
     }
 
-    pub fn write<P, T>(&self, key: P, data: &T) -> Result<()>
+    pub async fn write<P, T>(&self, key: P, data: &T) -> Result<()>
     where
         P: AsRef<Path>,
-        T: DeserializeOwned + Serialize,
+        T: Serialize,
     {
         let path = self.path.join(key);
 
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
+            tokio::fs::create_dir_all(parent).await?;
         }
 
-        let file = std::fs::File::create(path)?;
+        let text = serde_json::to_string_pretty(data)?;
 
-        serde_json::to_writer_pretty(file, data)?;
+        tokio::fs::write(&path, text).await?;
 
         Ok(())
     }
