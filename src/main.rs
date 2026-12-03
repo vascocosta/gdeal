@@ -6,14 +6,17 @@ use anyhow::Result;
 
 use crate::{
     api::ApiClient,
-    cache::{CACHE_TTL, Cache, file::FileCache},
+    cache::{CACHE_TTL, Cache, file::FileCache, none::NoCache},
     model::{Deal, Store},
 };
 
 const APP_NAME: &str = "gdeal";
 const MAX_RESULTS: usize = 5;
 
-async fn fetch_stores(cache: &FileCache, api_client: &ApiClient) -> Result<Vec<Store>> {
+async fn fetch_stores<C>(cache: &C, api_client: &ApiClient) -> Result<Vec<Store>>
+where
+    C: Cache,
+{
     match cache.read::<Vec<Store>>("general", "stores").await {
         Ok(stores) => Ok(stores),
         Err(_) => {
@@ -26,7 +29,10 @@ async fn fetch_stores(cache: &FileCache, api_client: &ApiClient) -> Result<Vec<S
     }
 }
 
-async fn fetch_deals(title: &str, cache: &FileCache, api_client: &ApiClient) -> Result<Vec<Deal>> {
+async fn fetch_deals<C>(title: &str, cache: &C, api_client: &ApiClient) -> Result<Vec<Deal>>
+where
+    C: Cache,
+{
     match cache.read::<Vec<Deal>>("deals", title).await {
         Ok(deals) => {
             println!(
@@ -59,15 +65,30 @@ async fn fetch_deals(title: &str, cache: &FileCache, api_client: &ApiClient) -> 
 #[tokio::main]
 async fn main() -> Result<()> {
     let home_dir = std::env::home_dir().ok_or(anyhow::anyhow!("Could not find home dir"))?;
-    let cache = FileCache::new(home_dir.join(".cache").join(APP_NAME));
     let api_client = ApiClient::new(None)?;
     let query: String = std::env::args().skip(1).collect();
+    let cache_type =
+        std::env::var(format!("{}_CACHE", APP_NAME.to_uppercase())).unwrap_or("NONE".to_string());
 
     if !query.is_empty() {
-        let (stores, deals) = tokio::try_join!(
-            fetch_stores(&cache, &api_client),
-            fetch_deals(&query, &cache, &api_client)
-        )?;
+        let (stores, deals) = match cache_type.to_lowercase().as_str() {
+            "file" => {
+                let cache = FileCache::new(home_dir.join(".cache").join(APP_NAME));
+
+                tokio::try_join!(
+                    fetch_stores(&cache, &api_client),
+                    fetch_deals(&query, &cache, &api_client)
+                )?
+            }
+            _ => {
+                let cache = NoCache;
+
+                tokio::try_join!(
+                    fetch_stores(&cache, &api_client),
+                    fetch_deals(&query, &cache, &api_client)
+                )?
+            }
+        };
 
         if !deals.is_empty() {
             for deal in deals.iter().take(MAX_RESULTS) {

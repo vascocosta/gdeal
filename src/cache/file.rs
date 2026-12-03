@@ -49,7 +49,7 @@ impl Cache for FileCache {
 
     async fn write<T>(&self, namespace: &str, key: &str, data: &T) -> Result<()>
     where
-        T: Serialize,
+        T: Serialize + Sync,
     {
         let mut hasher = Hasher::new();
         hasher.update(namespace.as_bytes());
